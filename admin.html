@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="si"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Admin</title>
+<style>
+:root{--bg:#14112b;--card:#1d1940;--line:#332f63;--tx:#f3f1ff;--mut:#9d98c9;--ac:#ffb020;--ac2:#35d8c4}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,sans-serif;padding:16px}
+.w{max-width:860px;margin:auto}h2{margin:28px 0 10px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+input,select,textarea{background:#0e0b22;color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:9px;font:inherit;width:100%}
+.r{display:flex;gap:8px;margin:6px 0;align-items:center}.r>*{flex:1}.r>button{flex:0 0 auto}
+button{background:var(--ac);color:#241a00;border:0;border-radius:8px;padding:9px 14px;font-weight:700;cursor:pointer}
+button.g{background:none;border:1px solid var(--line);color:var(--tx)}button.d{background:#ff5470;color:#fff}
+img.p{width:140px;border-radius:8px;display:block;margin:6px 0}
+.bar{position:sticky;bottom:0;background:var(--bg);padding:12px 0;display:flex;gap:10px;justify-content:space-between;align-items:center}
+label{color:var(--mut);font-size:13px}
+</style></head><body><div class="w">
+<div id="login" class="box"><h2 style="margin-top:0">Admin login</h2><input id="pw" type="password" placeholder="Password"><div class="r"><button onclick="login()">Login</button></div></div>
+<div id="app" hidden></div></div>
+<script>
+const $=s=>document.querySelector(s);let D,T=localStorage.getItem('t');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function login(){const r=await fetch('/api/login',{method:'POST',body:JSON.stringify({password:$('#pw').value})});if(!r.ok)return alert('Password eka waradi (ho Netlify eke ADMIN_PASSWORD set karala naha)');T=(await r.json()).token;localStorage.setItem('t',T);load()}
+async function load(){D=await (await fetch('/api/data',{cache:'no-store'})).json();$('#login').hidden=true;$('#app').hidden=false;draw()}
+async function save(){const r=await fetch('/api/data',{method:'PUT',headers:{authorization:'Bearer '+T},body:JSON.stringify(D)});if(r.status===401){localStorage.removeItem('t');alert('Session eka iwarai. Aye login wenna.');location.reload()}else if(r.ok)alert('Saved!');else alert('Save wuna nae (image godak wadi ho?)')}
+function logout(){localStorage.removeItem('t');location.reload()}
+function img(i,f){if(!f)return;const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{const s=Math.min(1,700/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=im.width*s;c.height=im.height*s;c.getContext('2d').drawImage(im,0,0,c.width,c.height);D.products[i].image=c.toDataURL('image/jpeg',.75);draw()};im.src=r.result};r.readAsDataURL(f)}
+function heroImg(f){if(!f)return;const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{const s=Math.min(1,900/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=im.width*s;c.height=im.height*s;c.getContext('2d').drawImage(im,0,0,c.width,c.height);D.config.hero=c.toDataURL('image/webp',.8);draw()};im.src=r.result};r.readAsDataURL(f)}
+const mv=(a,i,v)=>{a.splice(i,1);draw()};
+function renCat(i,v){v=v.trim();if(!v)return;const o=D.categories[i];D.categories[i]=v;D.products.forEach(p=>{if(p.category===o)p.category=v});draw()}
+function delCat(i){if(!confirm('Me category ekath eke products tikath ain wenawa. Hari da?'))return;const o=D.categories[i];D.categories.splice(i,1);D.products=D.products.filter(p=>p.category!==o);draw()}
+function addP(){D.products.unshift({category:D.categories[0]||'',title:'',desc:'',image:'',soldout:false,items:[{label:'',price:''}]});draw()}
+
+const demoMoney=v=>'Rs '+Number(v||0).toLocaleString('en-LK');
+let demoAdminData=null;
+async function demoAdminApi(action,id,extra={}){const r=await fetch('/api/admin/demo/action',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+T},body:JSON.stringify({action,id,...extra})});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Request failed');return d;}
+function demoAdminPanel(){return `<h2>Shared Demo Wallet & Customers</h2><div id="demoAdminPanel" class="box">Loading shared demo wallet data…</div>`}
+async function refreshDemoPanel(){const el=$('#demoAdminPanel');if(!el)return;try{const r=await fetch('/api/admin/demo',{headers:{authorization:'Bearer '+T},cache:'no-store'});const d=await r.json();if(!r.ok)throw new Error(d.error||'Could not load demo data');demoAdminData=d;const users=d.users||[],deps=d.deposits||[],orders=d.orders||[];el.innerHTML=`<p style="color:#ffd98b">SHARED DEMO ONLY: Customer accounts and demo balances are stored on the website server. Customers can log in from other devices and see the same demo balance. No real money is processed.</p><b>${users.length}</b> demo customers · <b>${deps.filter(x=>x.status==='Pending').length}</b> pending demo deposits · <b>${orders.length}</b> demo orders<hr><h3>Demo Deposit Requests</h3>${deps.length?deps.slice().reverse().map(x=>{const u=users.find(z=>z.id===x.userId)||{};return `<div class="r" style="flex-wrap:wrap"><div><b>${esc(u.name||'Unknown')}</b><br><small>${esc(u.customerId||'')} · ${esc(u.phone||'')}</small><br>${demoMoney(x.amount)} · ${esc(x.method)} · <b>${esc(x.status)}</b></div>${x.status==='Pending'?`<button onclick="demoApprove('${x.id}')">Approve</button><button class="d" onclick="demoReject('${x.id}')">Reject</button>`:''}</div>`}).join(''):'<p>No demo deposits.</p>'}<hr><h3>Demo Customer Accounts</h3>${users.length?users.map(u=>`<div class="r" style="flex-wrap:wrap"><div style="min-width:180px"><b>${esc(u.name)}</b><br><small>${esc(u.customerId)} · ${esc(u.phone)}</small><br>Balance: <b>${demoMoney(u.balance)}</b> ${u.blocked?'· BLOCKED':''}</div><button class="g" onclick="demoAdjust('${u.id}')">Adjust balance</button><button class="${u.blocked?'g':'d'}" onclick="demoBlock('${u.id}',${u.blocked?'false':'true'})">${u.blocked?'Unblock':'Block'}</button></div>`).join(''):'<p>No demo customers yet.</p>'}<hr><h3>Demo Orders</h3>${orders.length?orders.slice().reverse().map(o=>{const u=users.find(z=>z.id===o.userId)||{};return `<div class="r"><div><b>${esc(o.id)}</b><br>${esc(u.name||'')} · ${esc(o.item)} · ${demoMoney(o.amount)} · ${esc(o.status)}</div></div>`}).join(''):'<p>No demo orders.</p>'}`;}catch(e){el.textContent='Error: '+e.message;}}
+async function demoApprove(id){try{await demoAdminApi('approve',id);await refreshDemoPanel();}catch(e){alert(e.message)}}
+async function demoReject(id){try{await demoAdminApi('reject',id);await refreshDemoPanel();}catch(e){alert(e.message)}}
+async function demoBlock(id,blocked){try{await demoAdminApi(blocked?'block':'unblock',id);await refreshDemoPanel();}catch(e){alert(e.message)}}
+async function demoAdjust(id){const raw=prompt('Demo balance adjustment (+/- Rs).');if(raw===null)return;const amount=Number(raw);if(!Number.isFinite(amount)||!amount)return alert('Invalid amount.');const reason=prompt('Reason for demo adjustment:');if(!reason)return;try{await demoAdminApi('adjust',id,{amount,reason});await refreshDemoPanel();}catch(e){alert(e.message)}}
+
+function draw(){
+const c=D.config;
+$('#app').innerHTML=`<h2 style="margin-top:0">Site settings</h2><div class="box">
+<label>Site name</label><input value="${esc(c.name)}" oninput="D.config.name=this.value">
+<label>Tagline</label><input value="${esc(c.tagline)}" oninput="D.config.tagline=this.value">
+<label>Small label above name (eg: Free Fire Services)</label><input value="${esc(c.label)}" oninput="D.config.label=this.value">
+</div>
+<h2>Contact numbers</h2><div class="box">${(D.contacts||[]).map((k,i)=>`<div class="r">
+<select onchange="D.contacts[${i}].type=this.value">${['whatsapp','call','telegram','link'].map(t=>`<option ${k.type===t?'selected':''}>${t}</option>`).join('')}</select>
+<input placeholder="Label (eg: WhatsApp)" value="${esc(k.label)}" oninput="D.contacts[${i}].label=this.value">
+<input placeholder="Number / username / link" value="${esc(k.value)}" oninput="D.contacts[${i}].value=this.value">
+<button class="d" onclick="D.contacts.splice(${i},1);draw()">x</button></div>`).join('')}
+<button class="g" onclick="D.contacts.push({type:'whatsapp',label:'WhatsApp',value:''});draw()">+ Add contact</button>
+<div><label>WhatsApp number eka 94771234567 wage country code ekka danna. Mulu WhatsApp ekak thiyenawanam Buy button eka eka ekata yanawa.</label></div></div>
+<h2>Categories</h2><div class="box">${D.categories.map((k,i)=>`<div class="r"><input value="${esc(k)}" onchange="renCat(${i},this.value)"><button class="d" onclick="delCat(${i})">x</button></div>`).join('')}
+<button class="g" onclick="D.categories.push('New category');draw()">+ Add category</button></div>
+<h2>Products</h2><button onclick="addP()">+ Add product</button>
+${D.products.map((p,i)=>`<div class="box" style="margin-top:12px">
+<div class="r"><select onchange="D.products[${i}].category=this.value">${D.categories.map(k=>`<option ${p.category===k?'selected':''}>${esc(k)}</option>`).join('')}</select>
+<input placeholder="Title (eg: FF Glory)" value="${esc(p.title)}" oninput="D.products[${i}].title=this.value"></div>
+<textarea rows="2" placeholder="Description" oninput="D.products[${i}].desc=this.value">${esc(p.desc)}</textarea>
+${p.image?`<img class="p" src="${esc(p.image)}">`:''}<input type="file" accept="image/*" onchange="img(${i},this.files[0])">
+<label>Packages / IDs (label + price)</label>
+${(p.items||[]).map((t,j)=>`<div class="r"><input placeholder="eg: 10000 Glory / Bot 4 / ID 12345678" value="${esc(t.label)}" oninput="D.products[${i}].items[${j}].label=this.value">
+<input placeholder="Price" value="${esc(t.price)}" oninput="D.products[${i}].items[${j}].price=this.value"><button class="d" onclick="D.products[${i}].items.splice(${j},1);draw()">x</button></div>`).join('')}
+<div class="r"><button class="g" onclick="D.products[${i}].items.push({label:'',price:''});draw()">+ Add row</button>
+<label style="flex:0 0 auto"><input type="checkbox" style="width:auto" ${p.soldout?'checked':''} onchange="D.products[${i}].soldout=this.checked"> Sold out</label>
+<button class="d" onclick="if(confirm('Delete karanawada?')){D.products.splice(${i},1);draw()}">Delete product</button></div></div>`).join('')}
+${demoAdminPanel()}
+<div class="bar"><button class="g" onclick="logout()">Logout</button><button onclick="save()">Save all changes</button></div>`;refreshDemoPanel()}
+if(T)load();
+</script></body></html>
